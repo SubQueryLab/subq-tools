@@ -67,3 +67,38 @@ describe("getConfigWithFallback", () => {
     unlinkSync(configPath);
   });
 });
+
+describe('AppRole configuration', () => {
+  test('combines a credential-free URL with the AppRole environment', () => {
+    vi.stubEnv('VAULT_SECRETS_URL', 'https://vault.example.test?app=secret:/app')
+    vi.stubEnv('VAULT_ROLE_ID', 'test-role')
+    vi.stubEnv('VAULT_SECRET_ID', 'test-secret')
+    try {
+      expect(getConfigWithFallback()).toEqual({
+        host: 'https://vault.example.test',
+        auth: { method: 'approle', roleId: 'test-role', secretId: 'test-secret' },
+        scopes: { app: { kv: 'secret', path: '/app' } },
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  test('rejects an incomplete AppRole instead of falling back to Userpass', () => {
+    vi.stubEnv('VAULT_SECRETS_URL', 'https://vault.example.test?app=secret:/app')
+    vi.stubEnv('VAULT_ROLE_ID', 'test-role')
+    vi.stubEnv('VAULT_SECRET_ID', '')
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('Configuration rejected')
+    })
+    try {
+      expect(() => getConfigWithFallback()).toThrow('Configuration rejected')
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('No AppRole secret ID specified'))
+    } finally {
+      exit.mockRestore()
+      error.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+})

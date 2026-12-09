@@ -42,7 +42,7 @@ describe("local .bin resolution", () => {
 
     try {
       process.chdir(child);
-      process.env.PATH = `${path.join(child, "node_modules", ".bin")};${originalPath}`;
+      process.env.PATH = `${path.join(child, "node_modules", ".bin")}${path.delimiter}${originalPath}`;
 
       await executeCommand(["probe"], {});
 

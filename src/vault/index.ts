@@ -85,22 +85,36 @@ export class Vault {
       timeout: BASE_TTL,
     });
 
-    const token: string = await withRetry<LoginResponse>(
-      { label: "vault.loginWithUserpass" },
-      (ttl) => {
-        applyRequestTtl(vault, ttl);
-        return vault.loginWithUserpass(
-          this.config.auth.username,
-          this.config.auth.password,
-        ) as PromiseLike<LoginResponse>;
-      },
-    )
-      .then(({ client_token }) => client_token)
+    const auth = this.config.auth
+    const label =
+      auth.method === 'approle' ? 'vault.loginWithAppRole' : 'vault.loginWithUserpass'
+    const token = await withRetry<LoginResponse>({ label }, async (ttl) => {
+      applyRequestTtl(vault, ttl)
+      if (auth.method === 'approle') {
+        try {
+          return (await vault.loginWithAppRole(auth.roleId, auth.secretId)) as LoginResponse
+        } catch (error) {
+          const status = (error as { response?: { status?: unknown } } | null)?.response?.status
+          throw new Error(
+            typeof status === 'number'
+              ? `AppRole login failed (HTTP ${status})`
+              : 'AppRole login request failed',
+          )
+        }
+      }
+      return (await vault.loginWithUserpass(auth.username, auth.password)) as LoginResponse
+    })
+      .then(({ client_token }) => {
+        if (typeof client_token !== 'string' || !client_token) {
+          throw new Error('Vault login did not return a token')
+        }
+        return client_token
+      })
       .catch((e) => {
-        spinner.fail(c.red("Error logging in to Vault"));
-        console.error(c.red(e));
-        process.exit(1);
-      });
+        spinner.fail(c.red('Error logging in to Vault'))
+        console.error(c.red(e))
+        process.exit(1)
+      })
 
     this.connection = vault;
     this.token = token;

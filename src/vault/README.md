@@ -50,6 +50,17 @@ protocol://username:password@host?scopeName=kv:path&otherScope=kv:path
 
 > **Приоритет:** если `VAULT_SECRETS_URL` задана, YAML-файл игнорируется.
 
+#### Вход через AppRole
+
+Передать RoleID и SecretID через
+`VAULT_ROLE_ID` и `VAULT_SECRET_ID`. При таком наборе переменных `sq-inject`
+использует `auth/approle/login` и читает те же KV v2 пути из параметров URL.
+В примере роли нужно право `read` на `secret/data/app`.
+
+В YAML и в явном `Config` задать `auth.method: approle` и поля
+`auth.roleId` и `auth.secretId`. Поля `auth.username` и `auth.password`
+используются для Userpass.
+
 ### 2. YAML-конфиг `secrets.config.yaml`
 
 ```yaml
@@ -146,7 +157,7 @@ new Vault(config?);
 async init(): Promise<void>
 ```
 
-Авторизуется в Vault через `loginWithUserpass`, получает `client_token` и сохраняет соединение.
+Авторизуется в Vault через AppRole или Userpass, получает `client_token` и сохраняет соединение.
 
 ### Метод `getKV`
 
@@ -253,10 +264,11 @@ npx sq-inject in "npx prisma generate"
 ```
 
 **Скрипт в package.json:**
+
 ```json
 {
   "scripts": {
-    "dev": "sq-inject in \"svelte-kit sync && npx prisma@7.1.0 generate && vite dev --port=8080 --host\"",
+    "dev": "sq-inject in \"svelte-kit sync && npx prisma@7.1.0 generate && vite dev --port=8080 --host\""
   }
 }
 ```

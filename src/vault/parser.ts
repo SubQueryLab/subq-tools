@@ -5,7 +5,7 @@ import "dotenv/config";
 import yaml from "yaml";
 import c from "chalk";
 
-import type { Config, Scope } from "./types.js";
+import type { AppRoleAuth, Config, Scope } from "./types.js";
 
 const dir = path.resolve();
 
@@ -34,17 +34,26 @@ function validateConfig(config: Config) {
   if (!config?.host) {
     problems.push(`No ${c.bold("host")} specified`);
   }
-  if (!config?.auth?.username) {
-    problems.push(`No ${c.bold("auth.username")} specified`);
-  }
-  if (!config?.auth?.password) {
-    problems.push(`No ${c.bold("auth.password")} specified`);
+  const auth = config?.auth
+  if (auth?.method === 'approle') {
+    if (typeof auth.roleId !== 'string' || !auth.roleId.trim()) {
+      problems.push('No AppRole role ID specified')
+    }
+    if (typeof auth.secretId !== 'string' || !auth.secretId.trim()) {
+      problems.push('No AppRole secret ID specified')
+    }
+  } else {
+    if (auth?.method !== undefined && auth.method !== 'userpass') {
+      problems.push('Unsupported Vault authentication method')
+    }
+    if (!auth?.username) problems.push(`No ${c.bold('auth.username')} specified`)
+    if (!auth?.password) problems.push(`No ${c.bold('auth.password')} specified`)
   }
   if (!config?.scopes) {
     problems.push(`No ${c.bold("scopes")} specified`);
   }
 
-  for (const [key, value] of Object.entries(config.scopes)) {
+  for (const [key, value] of Object.entries(config?.scopes ?? {})) {
     if (!value?.kv) {
       problems.push(
         `No ${c.bold("kv")} specified for scope ${c.underline(key)}`,
@@ -85,6 +94,7 @@ export function envStringify(obj: Record<string, unknown>): string {
  */
 export function parseConnectionString(
   connectionString: string,
+  appRole?: AppRoleAuth,
 ): Config | never {
   let url: URL;
   try {
@@ -98,6 +108,11 @@ export function parseConnectionString(
       ),
     );
     process.exit(1);
+  }
+
+  if (appRole && (url.username || url.password)) {
+    console.error(c.red('AppRole requires a Vault URL without embedded credentials'))
+    process.exit(1)
   }
 
   const host = `${url.protocol}//${url.host}`;
@@ -122,7 +137,7 @@ export function parseConnectionString(
     scopes[key] = { kv, path };
   }
 
-  const config: Config = { host, auth: { username, password }, scopes };
+  const config: Config = { host, auth: appRole ?? { username, password }, scopes };
   validateConfig(config);
   return config;
 }
@@ -137,7 +152,15 @@ export function getConfigFromEnv(envVar = "VAULT_SECRETS_URL"): Config | never {
     );
     process.exit(1);
   }
-  return parseConnectionString(connectionString);
+  const { VAULT_ROLE_ID: roleId, VAULT_SECRET_ID: secretId } = process.env
+  if (roleId || secretId) {
+    return parseConnectionString(connectionString, {
+      method: 'approle',
+      roleId: roleId ?? '',
+      secretId: secretId ?? '',
+    })
+  }
+  return parseConnectionString(connectionString)
 }
 
 /**
@@ -147,9 +170,8 @@ export function getConfigFromEnv(envVar = "VAULT_SECRETS_URL"): Config | never {
 export function getConfigWithFallback(
   configFile = "secrets.config.yaml",
 ): Config | never {
-  const connectionString = process.env.VAULT_SECRETS_URL;
-  if (connectionString) {
-    return parseConnectionString(connectionString);
+  if (process.env.VAULT_SECRETS_URL || process.env.VAULT_ROLE_ID || process.env.VAULT_SECRET_ID) {
+    return getConfigFromEnv()
   }
   console.warn(
     c.yellow(
