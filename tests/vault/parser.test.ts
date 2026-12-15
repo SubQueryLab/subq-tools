@@ -69,6 +69,69 @@ describe("getConfigWithFallback", () => {
 });
 
 describe('AppRole configuration', () => {
+  test('parses AppRole credentials embedded in an approle+https connection string', () => {
+    const result = parseConnectionString(
+      'approle+https://role%2Fid:sec%3Aret@vault.example.test:8200?app=secret:/app',
+    )
+    expect(result.host).toBe('https://vault.example.test:8200')
+    expect(result.auth).toEqual({
+      method: 'approle',
+      roleId: 'role/id',
+      secretId: 'sec:ret',
+    })
+    expect(result.scopes).toEqual({ app: { kv: 'secret', path: '/app' } })
+  })
+
+  test('preserves the http transport for approle+http', () => {
+    const result = parseConnectionString(
+      'approle+http://test-role:test-secret@localhost:8200?app=secret:/app',
+    )
+    expect(result.host).toBe('http://localhost:8200')
+    expect(result.auth).toEqual({
+      method: 'approle',
+      roleId: 'test-role',
+      secretId: 'test-secret',
+    })
+  })
+
+  test('prefers AppRole credentials from the URL over legacy environment variables', () => {
+    vi.stubEnv(
+      'VAULT_SECRETS_URL',
+      'approle+https://url-role:url-secret@vault.example.test?app=secret:/app',
+    )
+    vi.stubEnv('VAULT_ROLE_ID', 'env-role')
+    vi.stubEnv('VAULT_SECRET_ID', 'env-secret')
+    try {
+      expect(getConfigWithFallback()).toEqual({
+        host: 'https://vault.example.test',
+        auth: { method: 'approle', roleId: 'url-role', secretId: 'url-secret' },
+        scopes: { app: { kv: 'secret', path: '/app' } },
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  test('rejects an AppRole connection string with a missing secret ID', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('Configuration rejected')
+    })
+    try {
+      expect(() =>
+        parseConnectionString(
+          'approle+https://test-role@vault.example.test?app=secret:/app',
+        ),
+      ).toThrow('Configuration rejected')
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining('No AppRole secret ID specified'),
+      )
+    } finally {
+      exit.mockRestore()
+      error.mockRestore()
+    }
+  })
+
   test('combines a credential-free URL with the AppRole environment', () => {
     vi.stubEnv('VAULT_SECRETS_URL', 'https://vault.example.test?app=secret:/app')
     vi.stubEnv('VAULT_ROLE_ID', 'test-role')

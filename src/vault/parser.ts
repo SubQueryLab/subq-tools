@@ -89,8 +89,11 @@ export function envStringify(obj: Record<string, unknown>): string {
 
 /**
  * Parse connection string from environment variable.
- * Format: protocol://username:password@host?scopeName=kv:path&otherScope=kv:path
+ * Formats:
+ *   Userpass: protocol://username:password@host?scopeName=kv:path&otherScope=kv:path
+ *   AppRole:  approle+protocol://roleId:secretId@host?scopeName=kv:path&otherScope=kv:path
  * Example: http://admin:secret@localhost:8200?app=secret:/app&db=database:/db
+ * Example: approle+https://role-id:secret-id@localhost:8200?app=secret:/app
  */
 export function parseConnectionString(
   connectionString: string,
@@ -103,19 +106,25 @@ export function parseConnectionString(
     console.error(
       c.red(
         `Invalid connection string provided. Expected format: ${c.bold(
-          "protocol://username:password@host?scopeName=kv:path",
+          "protocol://username:password@host?scopeName=kv:path or approle+protocol://roleId:secretId@host?scopeName=kv:path",
         )}`,
       ),
     );
     process.exit(1);
   }
 
-  if (appRole && (url.username || url.password)) {
+  const isAppRoleScheme =
+    url.protocol === "approle+http:" || url.protocol === "approle+https:";
+  const vaultProtocol = isAppRoleScheme
+    ? url.protocol.slice("approle+".length)
+    : url.protocol;
+
+  if (!isAppRoleScheme && appRole && (url.username || url.password)) {
     console.error(c.red('AppRole requires a Vault URL without embedded credentials'))
     process.exit(1)
   }
 
-  const host = `${url.protocol}//${url.host}`;
+  const host = `${vaultProtocol}//${url.host}`;
   const username = decodeURIComponent(url.username);
   const password = decodeURIComponent(url.password);
   const scopes: Record<string, Scope> = {};
@@ -137,7 +146,10 @@ export function parseConnectionString(
     scopes[key] = { kv, path };
   }
 
-  const config: Config = { host, auth: appRole ?? { username, password }, scopes };
+  const auth: Config["auth"] = isAppRoleScheme
+    ? { method: "approle", roleId: username, secretId: password }
+    : (appRole ?? { username, password });
+  const config: Config = { host, auth, scopes };
   validateConfig(config);
   return config;
 }

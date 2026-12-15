@@ -37,25 +37,38 @@ VAULT_SECRETS_URL=http://admin:secret@localhost:8200?app=secret:/app&db=database
 
 ```
 protocol://username:password@host?scopeName=kv:path&otherScope=kv:path
+approle+protocol://roleId:secretId@host?scopeName=kv:path&otherScope=kv:path
 ```
 
 Где:
 
-| Компонент           | Описание                                               |
-| ------------------- | ------------------------------------------------------ |
-| `protocol`          | `http` или `https`                                     |
-| `username:password` | Логин и пароль для Vault. Спецсимволы URL-кодируются   |
-| `host`              | Хост и порт Vault (`localhost:8200`)                   |
-| `scopeName=kv:path` | Query-параметр: имя скоупа, KV-движок и путь к секрету |
+| Компонент           | Описание                                                             |
+| ------------------- | -------------------------------------------------------------------- |
+| `protocol`          | `http` или `https`                                                   |
+| `approle+protocol`  | Схема для входа через AppRole; транспорт — `http` или `https`        |
+| `username:password` | Логин и пароль для Userpass. Спецсимволы URL-кодируются              |
+| `roleId:secretId`   | AppRole RoleID и SecretID. Спецсимволы URL-кодируются                |
+| `host`              | Хост и порт Vault (`localhost:8200`)                                 |
+| `scopeName=kv:path` | Query-параметр: имя скоупа, KV-движок и путь к секрету               |
 
 > **Приоритет:** если `VAULT_SECRETS_URL` задана, YAML-файл игнорируется.
 
 #### Вход через AppRole
 
-Передать RoleID и SecretID через
-`VAULT_ROLE_ID` и `VAULT_SECRET_ID`. При таком наборе переменных `sq-inject`
-использует `auth/approle/login` и читает те же KV v2 пути из параметров URL.
-В примере роли нужно право `read` на `secret/data/app`.
+Укажите метод авторизации в протоколе — `approle+http` или `approle+https`,
+а RoleID и SecretID поместите в userinfo:
+
+```env
+VAULT_SECRETS_URL=approle+https://role-id:secret-id@vault.example.test?app=secret:/app
+```
+
+`sq-inject` использует `auth/approle/login` и читает те же KV v2 пути из
+параметров URL. В примере роли нужно право `read` на `secret/data/app`.
+
+Для обратной совместимости RoleID и SecretID также можно передать отдельно
+через `VAULT_ROLE_ID` и `VAULT_SECRET_ID` с обычным `http(s)` URL без
+встроенных учётных данных. Если в URL указана схема `approle+*`, приоритет у
+неё.
 
 В YAML и в явном `Config` задать `auth.method: approle` и поля
 `auth.roleId` и `auth.secretId`. Поля `auth.username` и `auth.password`
@@ -232,6 +245,11 @@ const config = parseConnectionString(
   "http://admin:secret@localhost:8200?app=secret:/app",
 );
 // { host: "http://localhost:8200", auth: {...}, scopes: {...} }
+
+const approleConfig = parseConnectionString(
+  "approle+https://role-id:secret-id@vault.example.test?app=secret:/app",
+);
+// { host: "https://vault.example.test", auth: { method: "approle", ... }, scopes: {...} }
 ```
 
 ### `getConfigWithFallback`
